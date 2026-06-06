@@ -1,0 +1,56 @@
+# Docker Build Optimization
+# Arquivos e pastas a ignorar ao construir imagens Docker
+
+# Version control
+.git
+.gitignore
+.gitattributes
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+*.env
+*.env.local
+.env.*.local
+data/
+logs/
+target/
+
+# Documentation
+docs/
+README.md
+LICENSE
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+.circleci/
+
+# Others
+node_modules/
+dist/
+build/
+*.egg-info/

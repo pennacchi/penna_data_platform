@@ -16,21 +16,21 @@ O plano está dividido em **7 fases principais**, progredindo do ambiente base a
 ### Tarefas
 
 #### 1.1 Inicialização do Projeto
-- [ ] Inicializar repositório Git
-- [ ] Criar estrutura de pastas base (airflow/, src/, dbt/, infra/, data_contract/, tests/, docs/)
-- [ ] Criar arquivo `.gitignore` apropriado
-- [ ] Adicionar `.env.example` com variáveis de ambiente
-- [ ] Criar README.md com instruções de setup
+- [✅] Inicializar repositório Git
+- [✅] Criar estrutura de pastas base (airflow/, src/, dbt/, infra/, data_contract/, tests/, docs/)
+- [✅] Criar arquivo `.gitignore` apropriado
+- [✅] Adicionar `.env.example` com variáveis de ambiente
+- [✅] Criar README.md com instruções de setup
 
 #### 1.2 Configuração Docker Compose
-- [ ] Criar `docker-compose.yml` com:
+- [✅] Criar `docker-compose.yml` com:
   - PostgreSQL 13+
   - Apache Airflow (versão estável)
   - MinIO (S3-compatible)
   - Volumes persistentes para dados
-- [ ] Configurar networking entre serviços
-- [ ] Criar script `./scripts/setup-local.sh` para inicializar ambiente
-- [ ] Documentar requisitos (Docker, Docker Compose)
+- [✅] Configurar networking entre serviços
+- [✅] Criar script `./scripts/setup-local.sh` para inicializar ambiente
+- [✅] Documentar requisitos (Docker, Docker Compose)
 
 #### 1.3 Configuração Inicial do Airflow
 - [ ] Criar `airflow/config/airflow.cfg` customizado

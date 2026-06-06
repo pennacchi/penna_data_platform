@@ -179,7 +179,7 @@ penna_data_platform/
 │       ├── db/
 │       └── common/
 │
-├── dbt/
+├── dbt_transformations/
 │   ├── models/
 │   │   ├── bronze/
 │   │   ├── silver/
