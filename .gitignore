@@ -93,6 +93,7 @@ docs/messages_with_codex/
 *.bak
 tmp/
 temp/
+local_examples/
 
 # Docker
 docker-compose.override.yml

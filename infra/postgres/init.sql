@@ -23,6 +23,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 
 -- Criar schemas principais
+CREATE SCHEMA IF NOT EXISTS raw;
 CREATE SCHEMA IF NOT EXISTS bronze;
 CREATE SCHEMA IF NOT EXISTS silver;
 CREATE SCHEMA IF NOT EXISTS gold;
@@ -48,8 +49,8 @@ CREATE INDEX IF NOT EXISTS idx_execution_log_date ON metadata.execution_log(exec
 CREATE INDEX IF NOT EXISTS idx_execution_log_status ON metadata.execution_log(status);
 
 -- Definir permissões para schemas
-GRANT USAGE ON SCHEMA bronze, silver, gold, metadata TO postgres;
-GRANT CREATE ON SCHEMA bronze, silver, gold, metadata TO postgres;
+GRANT USAGE ON SCHEMA raw, bronze, silver, gold, metadata TO postgres;
+GRANT CREATE ON SCHEMA raw, bronze, silver, gold, metadata TO postgres;
 
 -- Output de confirmação
 SELECT 'PostgreSQL initialization completed successfully' AS status;

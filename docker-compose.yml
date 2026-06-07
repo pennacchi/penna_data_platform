@@ -101,6 +101,12 @@ services:
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       AWS_S3_ENDPOINT_URL: http://minio:9000
       AWS_DEFAULT_REGION: us-east-1
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-penna-platform}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-penna_data_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
       - "8080:8080"
     volumes:
@@ -108,6 +114,8 @@ services:
       - ./airflow/plugins:/home/airflow/plugins
       - ./airflow/config:/home/airflow/config
       - ./src:/app/src
+      - ./data_contract:/app/data_contract
+      - ./dbt_transformations:/app/dbt_transformations
       - airflow_logs:/home/airflow/logs
     depends_on:
       airflow-init:
@@ -141,11 +149,19 @@ services:
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       AWS_S3_ENDPOINT_URL: http://minio:9000
       AWS_DEFAULT_REGION: us-east-1
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-penna-platform}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-penna_data_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     volumes:
       - ./airflow/dags:/home/airflow/dags
       - ./airflow/plugins:/home/airflow/plugins
       - ./airflow/config:/home/airflow/config
       - ./src:/app/src
+      - ./data_contract:/app/data_contract
+      - ./dbt_transformations:/app/dbt_transformations
       - airflow_logs:/home/airflow/logs
     depends_on:
       airflow-init:
@@ -179,6 +195,8 @@ services:
       - ./airflow/plugins:/home/airflow/plugins
       - ./airflow/config:/home/airflow/config
       - ./src:/app/src
+      - ./data_contract:/app/data_contract
+      - ./dbt_transformations:/app/dbt_transformations
       - airflow_logs:/home/airflow/logs
     depends_on:
       airflow-init:
@@ -200,10 +218,14 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/airflow_db
       AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-O7DKYNIGKIFR6oJrY3_ZF7HsUk9daDuzg9MFenaL_m4=}
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      PYTHONPATH: /app/src:/app
     volumes:
       - ./airflow/dags:/home/airflow/dags
       - ./airflow/plugins:/home/airflow/plugins
       - ./airflow/config:/home/airflow/config
+      - ./src:/app/src
+      - ./data_contract:/app/data_contract
+      - ./dbt_transformations:/app/dbt_transformations
       - airflow_logs:/home/airflow/logs
     depends_on:
       postgres:
