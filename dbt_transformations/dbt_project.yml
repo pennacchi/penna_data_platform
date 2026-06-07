@@ -1,0 +1,19 @@
+name: penna_data_platform
+version: "1.0.0"
+config-version: 2
+
+profile: penna_data_platform
+
+model-paths:
+  - models
+macro-paths:
+  - macros
+
+models:
+  penna_data_platform:
+    bronze:
+      +materialized: view
+      +schema: bronze
+    silver:
+      +materialized: table
+      +schema: silver
