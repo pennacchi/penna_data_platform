@@ -43,7 +43,7 @@ Docker version 20.10.17, build 100c701
 
 ```bash
 # Verificar instalação
-docker-compose --version
+docker compose version
 
 # Exemplo de saída esperada
 Docker Compose version v2.17.0
@@ -95,9 +95,10 @@ Python 3.11.0
 | Serviço | Porta | Descrição |
 |---------|-------|-----------|
 | Airflow WebServer | 8080 | Interface web do Airflow |
-| MinIO API | 9000 | API S3-compatible |
-| MinIO Console | 9001 | Interface web do MinIO |
-| PostgreSQL | 5432 | Banco de dados |
+| PostgreSQL DWH local | 5432 | Banco analítico opcional |
+| PostgreSQL Airflow | 5433 | Metadados do Airflow |
+| MinIO API | 9000 | API S3-compatible opcional |
+| MinIO Console | 9001 | Interface web do MinIO opcional |
 
 **Nota**: Certifique-se de que estas portas não estão em uso por outros serviços.
 
@@ -117,9 +118,13 @@ Python 3.11.0
 ### Credenciais Padrão (Desenvolvimento Apenas)
 
 ```
-PostgreSQL:
+PostgreSQL DWH local:
   User: postgres
   Password: postgres
+
+PostgreSQL Airflow:
+  User: airflow
+  Password: airflow
 
 Airflow:
   User: admin
@@ -152,7 +157,9 @@ else
 fi
 
 # Docker Compose
-if command -v docker-compose &> /dev/null; then
+if docker compose version &> /dev/null; then
+    echo "✓ Docker Compose: $(docker compose version)"
+elif command -v docker-compose &> /dev/null; then
     echo "✓ Docker Compose: $(docker-compose --version)"
 else
     echo "✗ Docker Compose não encontrado"
@@ -175,7 +182,7 @@ fi
 # Portas
 echo ""
 echo "📡 Verificando portas..."
-for port in 8080 9000 9001 5432; do
+for port in 8080 5432 5433 9000 9001; do
     if nc -z 127.0.0.1 $port 2>/dev/null; then
         echo "⚠ Porta $port está em uso"
     else
@@ -211,12 +218,12 @@ source ~/.bashrc
 
 ## 📋 Checklist de Setup
 
-Antes de executar `docker-compose up`, verifique:
+Antes de executar `docker compose up`, verifique:
 
 - [ ] Docker instalado e rodando
 - [ ] Docker Compose instalado
 - [ ] Git instalado
-- [ ] Portas 8080, 9000, 9001, 5432 disponíveis
+- [ ] Portas necessárias disponíveis: 8080 e 5433 para Airflow; 5432 para DWH local; 9000 e 9001 para MinIO local
 - [ ] Arquivo `.env` criado a partir de `.env.example`
 - [ ] Memória suficiente disponível (mínimo 4 GB)
 - [ ] Conexão com internet estável
@@ -229,19 +236,23 @@ Para usar versões mais recentes, edite `docker-compose.yml`:
 
 ```yaml
 # PostgreSQL
-postgres:
+dwh-postgres:
+  image: postgres:16-alpine  # Alterar versão aqui
+
+airflow-postgres:
   image: postgres:16-alpine  # Alterar versão aqui
 
 # Airflow
 airflow-webserver:
-  image: apache/airflow:2.8.0  # Alterar versão aqui
+  build:
+    dockerfile: infra/docker/Dockerfile.airflow
 ```
 
 Depois, recrie os containers:
 
 ```bash
-docker-compose down -v
-docker-compose up -d
+docker compose down -v
+docker compose --profile local-dwh --profile local-storage up -d
 ```
 
 ## ❓ Troubleshooting

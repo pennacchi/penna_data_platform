@@ -40,7 +40,7 @@ def save_dataframe_as_parquet(
 
     client = boto3.client(
         "s3",
-        endpoint_url=os.getenv("AWS_S3_ENDPOINT_URL"),
+        endpoint_url=os.getenv("AWS_S3_ENDPOINT_URL") or None,
         region_name=os.getenv("AWS_DEFAULT_REGION", "us-east-1"),
     )
     client.put_object(

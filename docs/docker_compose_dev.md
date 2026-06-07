@@ -1,349 +1,283 @@
 # Docker Compose - Guia de Uso
 
-## 📋 Visão Geral
+## Visao Geral
 
-O arquivo `docker-compose.yml` orquestra todos os serviços necessários para o desenvolvimento local:
+O `docker-compose.yml` separa o ambiente em tres grupos:
 
-- **PostgreSQL**: Banco de dados principal (Bronze/Silver/Gold)
-- **Apache Airflow**: Orquestração de pipelines
-- **MinIO**: Object storage S3-compatible
+- **Airflow**: webserver, scheduler, triggerer e init.
+- **Airflow PostgreSQL**: banco exclusivo para metadados do Airflow.
+- **Servicos locais opcionais**: PostgreSQL DWH e MinIO.
 
-## 🚀 Iniciando os Serviços
+O DWH usa os schemas `raw`, `bronze`, `silver`, `gold` e `metadata`. O arquivo
+`infra/postgres/init.sql` e executado pela DAG
+`setup_data_platform_environment`, tanto no DWH PostgreSQL local quanto em um
+servico externo como Supabase, RDS ou Cloud SQL.
 
-### 1. Preparação Inicial
+O MinIO local tambem e opcional. Voce pode usar S3 real ou outro storage
+compativel com S3 ajustando as variaveis `AWS_*` e `PENNA_STORAGE_BUCKET`.
+
+## Iniciando os Servicos
+
+### 1. Preparacao Inicial
 
 ```bash
-# Clone o repositório
-git clone https://github.com/seu-usuario/penna_data_platform.git
-cd penna_data_platform
-
-# Configure variáveis de ambiente
 cp .env.example .env
-
-# Edite .env se necessário (padrões dev funcionam sem mudanças)
 ```
 
-### 2. Inicie os Serviços
+Edite `.env` se quiser apontar o DWH ou o storage para servicos externos.
+
+### 2. Subir Com DWH Externo
 
 ```bash
-# Primeiro build e inicialização (pode levar 5-10 minutos)
-docker-compose up -d
-
-# Verificar status dos serviços
-docker-compose ps
-
-# Ver logs em tempo real
-docker-compose logs -f
-
-# Ver logs de um serviço específico
-docker-compose logs -f airflow-webserver
-docker-compose logs -f postgres
-docker-compose logs -f minio
+docker compose up -d
 ```
 
-## 🔍 Acessando os Serviços
+Use esse modo quando `DWH_POSTGRES_*` ou `PENNA_TARGET_POSTGRES_URI` apontam
+para um banco externo. Esse comando inicia:
+
+- `airflow-postgres`
+- `airflow-init`
+- `airflow-webserver`
+- `airflow-scheduler`
+- `airflow-triggerer`
+
+### 3. Subir Com DWH Local
+
+```bash
+docker compose --profile local-dwh up -d
+```
+
+Use esse modo quando `DWH_POSTGRES_HOST=dwh-postgres`. Esse comando tambem
+inicia `dwh-postgres`.
+
+### 4. Subir Airflow Com MinIO Local
+
+```bash
+docker compose --profile local-storage up -d
+```
+
+Use esse modo quando o DWH ja for externo. Se o DWH tambem for local, use os
+dois profiles juntos. Esse comando tambem inicia `minio` e `minio-init`.
+
+### 5. Subir Tudo Local
+
+```bash
+docker compose --profile local-dwh --profile local-storage up -d
+```
+
+Use esse modo quando quiser o ambiente local completo.
+
+### 6. Executar Configuracao do DWH
+
+Depois que o Airflow estiver disponivel, execute a DAG de setup:
+
+```bash
+docker compose exec airflow-webserver airflow dags unpause setup_data_platform_environment
+docker compose exec airflow-webserver airflow dags trigger setup_data_platform_environment
+```
+
+Essa DAG e idempotente e pode ser executada novamente quando `infra/postgres/init.sql`
+for alterado.
+
+## Acessando os Servicos
 
 ### Apache Airflow
 
-```
+```text
 URL: http://localhost:8080
-Usuário: admin
+Usuario: admin
 Senha: admin
 ```
 
-### MinIO Console
+### PostgreSQL DWH Local
 
-```
-URL: http://localhost:9001
-Usuário: minioadmin
-Senha: minioadmin
-```
+Disponivel apenas com `--profile local-dwh`.
 
-### PostgreSQL
-
-```
+```text
 Host: localhost
-Port: 5432
+Porta: 5432
 Database: penna_data_platform
 User: postgres
 Password: postgres
 ```
 
-Conectar via CLI:
+```bash
+docker compose exec dwh-postgres psql -U postgres -d penna_data_platform
+```
+
+### PostgreSQL do Airflow
+
+```text
+Host: localhost
+Porta: 5433
+Database: airflow_db
+User: airflow
+Password: airflow
+```
 
 ```bash
-docker-compose exec postgres psql -U postgres -d penna_data_platform
+docker compose exec airflow-postgres psql -U airflow -d airflow_db
 ```
 
-## 📊 Comandos Úteis
+### MinIO Console
 
-### Parar Serviços
+Disponivel apenas com `--profile local-storage`.
 
-```bash
-# Parar todos os serviços (mantém volumes)
-docker-compose down
-
-# Parar e remover volumes (CUIDADO! Deleta dados)
-docker-compose down -v
-
-# Parar apenas alguns serviços
-docker-compose stop airflow-webserver
+```text
+URL: http://localhost:9001
+Usuario: minioadmin
+Senha: minioadmin
 ```
 
-### Reiniciar Serviços
+## Configurando Servicos Externos
 
-```bash
-# Reiniciar todos
-docker-compose restart
+### DWH Externo
 
-# Reiniciar um serviço específico
-docker-compose restart airflow-scheduler
-docker-compose restart postgres
-```
-
-### Executar Comandos em Containers
-
-```bash
-# Acessar shell do Airflow
-docker-compose exec airflow-webserver bash
-
-# Acessar PostgreSQL
-docker-compose exec postgres bash
-docker-compose exec postgres psql -U postgres
-
-# Listar buckets MinIO
-docker-compose exec minio-init mc ls minio_local
-```
-
-### Limpar e Reconstruir
-
-```bash
-# Remove containers e images (mas mantém volumes)
-docker-compose down
-
-# Force rebuild de todas as imagens
-docker-compose build --no-cache
-
-# Remove tudo (containers, images, volumes, networks)
-docker-compose down -v --remove-orphans
-
-# Rebuild e reinicia
-docker-compose build --no-cache && docker-compose up -d
-```
-
-## 🔧 Troubleshooting
-
-### Airflow não inicia
-
-```bash
-# Verificar logs
-docker-compose logs airflow-webserver
-
-# Reinicializar banco de dados do Airflow
-docker-compose down -v
-docker-compose up -d postgres
-# Aguarde postgres estar saudável
-docker-compose up airflow-init
-docker-compose up -d
-```
-
-### PostgreSQL não inicia
-
-```bash
-# Verificar logs
-docker-compose logs postgres
-
-# Remover volume e reconstruir
-docker-compose down -v
-docker-compose up -d postgres
-```
-
-### Porta já em uso
-
-```bash
-# Verificar qual processo está usando a porta
-lsof -i :8080   # Linux/macOS
-netstat -ano | findstr :8080  # Windows
-
-# Liberar porta (cuidado!)
-kill -9 <PID>
-
-# Ou alterar porta no docker-compose.yml
-# Mude "8080:8080" para "8081:8080"
-```
-
-### Memory Issues (Falta de Memória)
-
-```bash
-# Aumentar memória no Docker Desktop
-# Settings → Resources → Memory: 6-8 GB
-
-# Ou reduzir containers
-# Remova airflow-triggerer do docker-compose.yml
-```
-
-### Volumes Poluídos
-
-```bash
-# Listar volumes
-docker volume ls
-
-# Remover volume específico
-docker volume rm penna_data_platform_postgres_data
-docker volume rm penna_data_platform_minio_data
-
-# Remover todos os volumes não utilizados
-docker volume prune
-```
-
-## 📈 Monitoramento
-
-### Ver Recursos Utilizados
-
-```bash
-# Estatísticas em tempo real
-docker stats
-
-# Também em um container específico
-docker stats penna_postgres
-```
-
-### Verificar Saúde dos Serviços
-
-```bash
-# Todos os serviços
-docker-compose ps
-
-# PostgreSQL
-docker-compose exec postgres pg_isready -U postgres
-
-# Airflow
-curl -s http://localhost:8080/health | jq .
-
-# MinIO
-curl -s http://localhost:9000/minio/health/live
-```
-
-## 🔄 Atualizar Imagens
-
-```bash
-# Pull das versões mais recentes
-docker-compose pull
-
-# Rebuild das imagens locais (Airflow custom)
-docker-compose build --no-cache
-
-# Reiniciar com novas imagens
-docker-compose down
-docker-compose up -d
-```
-
-## 🧹 Limpeza Periódica
-
-### Remover Imagens Não Utilizadas
-
-```bash
-# Prune de imagens não utilizadas
-docker image prune -a
-
-# Remover imagens específicas
-docker rmi image-name
-```
-
-### Remover Containers Parados
-
-```bash
-docker container prune
-```
-
-### Limpeza Completa (CUIDADO!)
-
-```bash
-# Remove tudo não em uso
-docker system prune -a --volumes
-
-# Confirme com 'y'
-```
-
-## 📝 Configurações Customizadas
-
-### Alterar Portas
-
-No `docker-compose.yml`:
-
-```yaml
-postgres:
-  ports:
-    - "5433:5432"  # Altere a primeira número
-
-airflow-webserver:
-  ports:
-    - "8081:8080"  # Altere a primeira número
-```
-
-### Alterar Credenciais
-
-No `.env`:
+No `.env`, aponte o alvo analitico para o servico externo:
 
 ```env
-POSTGRES_PASSWORD=sua-senha-nova
-MINIO_ROOT_PASSWORD=sua-senha-nova
+DWH_POSTGRES_HOST=db.example.supabase.co
+DWH_POSTGRES_PORT=5432
+DWH_POSTGRES_DB=postgres
+DWH_POSTGRES_USER=postgres
+DWH_POSTGRES_PASSWORD=sua-senha
+DWH_POSTGRES_SSLMODE=prefer
 ```
 
-Depois execute:
-
-```bash
-docker-compose down -v
-docker-compose up -d
-```
-
-### Alterar Versões
-
-No `docker-compose.yml`:
-
-```yaml
-postgres:
-  image: postgres:16-alpine  # Versão mais recente
-
-# Ou no Dockerfile.airflow
-FROM apache/airflow:2.8.0-python3.11
-```
-
-## 🔗 Variáveis de Ambiente Importantes
-
-Definidas em `.env`:
+Tambem e possivel usar uma URL completa para o codigo Python. O dbt continua
+usando `DWH_POSTGRES_*`, entao mantenha essas variaveis preenchidas quando for
+executar modelos dbt:
 
 ```env
-# PostgreSQL
-POSTGRES_HOST=postgres
-POSTGRES_PORT=5432
-POSTGRES_DB=penna_data_platform
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+PENNA_TARGET_POSTGRES_URI=postgresql+psycopg2://postgres:sua-senha@db.example.supabase.co:5432/postgres
+```
 
-# Airflow
-AIRFLOW__CORE__EXECUTOR=LocalExecutor
-AIRFLOW__WEBSERVER__SECRET_KEY=seu-secret-key
-AIRFLOW__CORE__FERNET_KEY=seu-fernet-key
+Com DWH externo, suba os servicos base:
 
-# MinIO
-MINIO_ROOT_USER=minioadmin
-MINIO_ROOT_PASSWORD=minioadmin
-MINIO_BUCKET_NAME=penna-platform
+```bash
+docker compose up -d
+```
 
-# AWS / S3 Compatible
+Depois de subir o Airflow, execute a DAG `setup_data_platform_environment` para
+aplicar `infra/postgres/init.sql` no DWH externo.
+
+### S3 Externo
+
+Para AWS S3 real, deixe `AWS_S3_ENDPOINT_URL` vazio:
+
+```env
+PENNA_STORAGE_BUCKET=meu-bucket
+AWS_ACCESS_KEY_ID=sua-chave
+AWS_SECRET_ACCESS_KEY=sua-chave-secreta
+AWS_S3_ENDPOINT_URL=
+AWS_DEFAULT_REGION=us-east-1
+```
+
+Para storage S3-compativel, informe o endpoint:
+
+```env
+PENNA_STORAGE_BUCKET=meu-bucket
+AWS_ACCESS_KEY_ID=sua-chave
+AWS_SECRET_ACCESS_KEY=sua-chave-secreta
+AWS_S3_ENDPOINT_URL=https://s3.compat.example.com
+AWS_DEFAULT_REGION=us-east-1
+```
+
+## Comandos Uteis
+
+```bash
+# Ver status
+docker compose ps
+
+# Logs gerais
+docker compose logs -f
+
+# Logs de um servico especifico
+docker compose logs -f airflow-webserver
+docker compose logs -f airflow-scheduler
+docker compose logs -f dwh-postgres
+docker compose logs -f minio
+
+# Executar setup do DWH
+docker compose exec airflow-webserver airflow dags unpause setup_data_platform_environment
+docker compose exec airflow-webserver airflow dags trigger setup_data_platform_environment
+
+# Reiniciar Airflow
+docker compose restart airflow-webserver airflow-scheduler airflow-triggerer
+
+# Parar todos os servicos
+docker compose down
+
+# Remover volumes locais
+docker compose down -v
+```
+
+## Troubleshooting
+
+### DAGs falham ao acessar DWH
+
+Confirme se voce subiu o DWH local:
+
+```bash
+docker compose --profile local-dwh ps dwh-postgres
+```
+
+Ou confirme se `DWH_POSTGRES_*`/`PENNA_TARGET_POSTGRES_URI` apontam para um
+servico externo acessivel pelos containers.
+
+Veja tambem os logs da DAG de setup:
+
+```bash
+docker compose logs airflow-scheduler
+```
+
+### DAGs falham ao salvar arquivos
+
+Confirme se voce subiu o MinIO local:
+
+```bash
+docker compose --profile local-storage ps minio
+```
+
+Ou configure `PENNA_STORAGE_BUCKET`, `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_S3_ENDPOINT_URL` e `AWS_DEFAULT_REGION` para o
+storage externo.
+
+### Porta ja em uso
+
+Altere a porta no `.env`:
+
+```env
+AIRFLOW_WEBSERVER_PORT=8081
+DWH_POSTGRES_PORT=5434
+AIRFLOW_POSTGRES_PORT=5435
+MINIO_PORT=9002
+MINIO_CONSOLE_PORT=9003
+```
+
+## Variaveis Principais
+
+```env
+# Airflow metadata DB
+AIRFLOW_POSTGRES_HOST=airflow-postgres
+AIRFLOW_POSTGRES_PORT=5433
+AIRFLOW_POSTGRES_DB=airflow_db
+AIRFLOW_POSTGRES_USER=airflow
+AIRFLOW_POSTGRES_PASSWORD=airflow
+
+# DWH target
+DWH_POSTGRES_HOST=dwh-postgres
+DWH_POSTGRES_PORT=5432
+DWH_POSTGRES_DB=penna_data_platform
+DWH_POSTGRES_USER=postgres
+DWH_POSTGRES_PASSWORD=postgres
+DWH_POSTGRES_SSLMODE=prefer
+PENNA_DWH_INIT_SQL_PATH=/app/infra/postgres/init.sql
+
+# Object storage
+PENNA_STORAGE_BUCKET=penna-platform
 AWS_ACCESS_KEY_ID=minioadmin
 AWS_SECRET_ACCESS_KEY=minioadmin
 AWS_S3_ENDPOINT_URL=http://minio:9000
+AWS_DEFAULT_REGION=us-east-1
 ```
-
-## 📚 Referências
-
-- [Docker Compose Documentation](https://docs.docker.com/compose/)
-- [Apache Airflow Documentation](https://airflow.apache.org/)
-- [PostgreSQL Documentation](https://www.postgresql.org/docs/)
-- [MinIO Documentation](https://docs.min.io/)
-
----
-
-**Última atualização**: Junho 2026
