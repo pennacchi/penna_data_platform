@@ -3,10 +3,11 @@ penna_data_platform:
   outputs:
     dev:
       type: postgres
-      host: "{{ env_var('POSTGRES_HOST', 'postgres') }}"
-      user: "{{ env_var('POSTGRES_USER', 'postgres') }}"
-      password: "{{ env_var('POSTGRES_PASSWORD', 'postgres') }}"
-      port: "{{ env_var('POSTGRES_PORT', 5432) | int }}"
-      dbname: "{{ env_var('POSTGRES_DB', 'penna_data_platform') }}"
+      host: "{{ env_var('DWH_POSTGRES_HOST', 'dwh-postgres') }}"
+      user: "{{ env_var('DWH_POSTGRES_USER', 'postgres') }}"
+      password: "{{ env_var('DWH_POSTGRES_PASSWORD', 'postgres') }}"
+      port: "{{ env_var('DWH_POSTGRES_PORT', 5432) | int }}"
+      dbname: "{{ env_var('DWH_POSTGRES_DB', 'penna_data_platform') }}"
+      sslmode: "{{ env_var('DWH_POSTGRES_SSLMODE', 'prefer') }}"
       schema: public
       threads: 4

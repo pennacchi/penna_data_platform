@@ -370,51 +370,79 @@ Dev e prod não devem compartilhar Airflow Connections nem credenciais.
    ./scripts/setup-local.sh
    ```
 
-4. **Inicie os serviços**
+4. **Inicie o ambiente local completo**
    ```bash
-   docker-compose up -d
+   docker compose --profile local-dwh --profile local-storage up -d
    ```
 
-5. **Aguarde a inicialização**
-   - Airflow UI: http://localhost:8080
-   - MinIO UI: http://localhost:9001
-   - PostgreSQL: localhost:5432
-
-6. **Teste a conexão**
+5. **Ou use DWH/storage externos**
    ```bash
-   docker-compose exec postgres psql -U postgres -d penna_data_platform -c "SELECT 1;"
+   # Edite .env para apontar DWH_POSTGRES_* e AWS_* para servicos externos.
+   docker compose up -d
+   ```
+
+6. **Aguarde a inicialização**
+   - Airflow UI: http://localhost:8080
+   - MinIO UI local: http://localhost:9001
+   - DWH PostgreSQL local: localhost:5432
+   - PostgreSQL de metadados do Airflow: localhost:5433
+
+7. **Teste a conexão com o DWH local**
+   ```bash
+   docker compose exec dwh-postgres psql -U postgres -d penna_data_platform -c "SELECT 1;"
+   ```
+
+8. **Execute a configuração do DWH**
+   ```bash
+   docker compose exec airflow-webserver airflow dags unpause setup_data_platform_environment
+   docker compose exec airflow-webserver airflow dags trigger setup_data_platform_environment
    ```
 
 ## 🐳 Docker Compose
 
 ### Serviços Incluídos
 
-- **airflow**: orquestrador de workflows.
-- **postgres**: banco de dados principal.
-- **minio**: object storage compatível com S3.
-- **redis**: cache ou message broker, quando necessário.
+- **airflow-webserver**, **airflow-scheduler**, **airflow-triggerer** e **airflow-init**: orquestração.
+- **airflow-postgres**: banco exclusivo para metadados do Airflow.
+- **setup_data_platform_environment**: DAG que executa `infra/postgres/init.sql` no DWH local ou externo.
+- **dwh-postgres**: DWH local opcional para `raw`, `bronze`, `silver` e `gold` (`--profile local-dwh`).
+- **minio** e **minio-init**: object storage local opcional compatível com S3 (`--profile local-storage`).
 
 ### Comandos Úteis
 
 ```bash
-# Iniciar serviços
-docker-compose up -d
+# Iniciar usando DWH/storage externos configurados no .env
+docker compose up -d
+
+# Iniciar DWH externo, mas storage local
+docker compose --profile local-storage up -d
+
+# Iniciar DWH externo, mas storage local e com SQL Server de exemplo
+docker compose --profile local-storage -f docker-compose.yml -f local_examples/docker-compose.examples.yml up -d
+
+# Iniciar ambiente local completo (sem utilizar o banco externo e storage externo)
+docker compose --profile local-dwh --profile local-storage up -d
 
 # Iniciar serviços com exemplos locais ignorados pelo Git
-docker compose -f docker-compose.yml -f local_examples/docker-compose.examples.yml up -d
+docker compose --profile local-dwh --profile local-storage -f docker-compose.yml -f local_examples/docker-compose.examples.yml up -d
 
 # Ver logs
-docker-compose logs -f airflow
+docker compose logs -f airflow-webserver
+docker compose logs -f airflow-scheduler
+
+# Executar setup do DWH
+docker compose exec airflow-webserver airflow dags unpause setup_data_platform_environment
+docker compose exec airflow-webserver airflow dags trigger setup_data_platform_environment
 
 # Parar serviços
-docker-compose down
+docker compose down
 
 # Limpar volumes (CUIDADO! Deleta dados)
-docker-compose down -v
+docker compose down -v
 
 # Executar comando no container
-docker-compose exec airflow bash
-docker-compose exec postgres psql -U postgres
+docker compose exec airflow-webserver bash
+docker compose exec dwh-postgres psql -U postgres
 ```
 
 ## 🔧 Desenvolvimento

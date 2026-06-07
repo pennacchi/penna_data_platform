@@ -1,47 +1,139 @@
 # ============================================================================
 # Penna Data Platform - Docker Compose Configuration
 # ============================================================================
-# Este arquivo orquestra todos os serviços necessários para desenvolvimento local
-# Serviços: PostgreSQL, Apache Airflow, MinIO
+# Serviços obrigatórios:
+# - Apache Airflow
+# - PostgreSQL exclusivo para metadados do Airflow
+#
+# Serviços opcionais para desenvolvimento local:
+# - PostgreSQL DWH: schemas raw, bronze, silver e gold
+# - MinIO: object storage S3-compatible
+
+x-airflow-common-env: &airflow-common-env
+  AIRFLOW_HOME: /home/airflow
+  AIRFLOW__CORE__DAGS_FOLDER: /home/airflow/dags
+  AIRFLOW__CORE__PLUGINS_FOLDER: /home/airflow/plugins
+  AIRFLOW__CORE__BASE_LOG_FOLDER: /home/airflow/logs
+  AIRFLOW__LOGGING__BASE_LOG_FOLDER: /home/airflow/logs
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://${AIRFLOW_POSTGRES_USER:-airflow}:${AIRFLOW_POSTGRES_PASSWORD:-airflow}@${AIRFLOW_POSTGRES_HOST:-airflow-postgres}:5432/${AIRFLOW_POSTGRES_DB:-airflow_db}"
+  AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-your-secret-key-change-in-production}
+  AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-O7DKYNIGKIFR6oJrY3_ZF7HsUk9daDuzg9MFenaL_m4=}
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+  PYTHONPATH: /app/src:/app
+  DATA_CONTRACT_PATH: /app/data_contract
+  DBT_PROFILES_DIR: /app/dbt_transformations
+  DBT_PROJECT_DIR: /app/dbt_transformations
+  DBT_TARGET: ${DBT_TARGET:-dev}
+  DBT_THREADS: ${DBT_THREADS:-4}
+  PENNA_DWH_INIT_SQL_PATH: ${PENNA_DWH_INIT_SQL_PATH:-/app/infra/postgres/init.sql}
+  # DWH target. Use dwh-postgres with the local-dwh profile, or point these
+  # variables to an external PostgreSQL-compatible service such as Supabase.
+  DWH_POSTGRES_HOST: ${DWH_POSTGRES_HOST:-dwh-postgres}
+  DWH_POSTGRES_PORT: ${DWH_POSTGRES_PORT:-5432}
+  DWH_POSTGRES_DB: ${DWH_POSTGRES_DB:-penna_data_platform}
+  DWH_POSTGRES_USER: ${DWH_POSTGRES_USER:-postgres}
+  DWH_POSTGRES_PASSWORD: ${DWH_POSTGRES_PASSWORD:-postgres}
+  DWH_POSTGRES_SSLMODE: ${DWH_POSTGRES_SSLMODE:-prefer}
+  PENNA_TARGET_POSTGRES_URI: ${PENNA_TARGET_POSTGRES_URI:-}
+  # Legacy aliases kept for DAGs or scripts that still read POSTGRES_*.
+  POSTGRES_HOST: ${DWH_POSTGRES_HOST:-dwh-postgres}
+  POSTGRES_PORT: ${DWH_POSTGRES_PORT:-5432}
+  POSTGRES_DB: ${DWH_POSTGRES_DB:-penna_data_platform}
+  POSTGRES_USER: ${DWH_POSTGRES_USER:-postgres}
+  POSTGRES_PASSWORD: ${DWH_POSTGRES_PASSWORD:-postgres}
+  # Object storage. Use MinIO with the local-storage profile, S3 with an empty
+  # AWS_S3_ENDPOINT_URL, or another S3-compatible endpoint.
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-minioadmin}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+  AWS_S3_ENDPOINT_URL: ${AWS_S3_ENDPOINT_URL-http://minio:9000}
+  AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+  PENNA_STORAGE_BUCKET: ${PENNA_STORAGE_BUCKET:-penna-platform}
+  MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-penna-platform}
+
+x-airflow-common-volumes: &airflow-common-volumes
+  - ./airflow/dags:/home/airflow/dags
+  - ./airflow/plugins:/home/airflow/plugins
+  - ./airflow/config:/home/airflow/config
+  - ./src:/app/src
+  - ./data_contract:/app/data_contract
+  - ./dbt_transformations:/app/dbt_transformations
+  - ./infra/postgres:/app/infra/postgres:ro
+  - airflow_logs:/home/airflow/logs
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: infra/docker/Dockerfile.airflow
+  environment:
+    <<: *airflow-common-env
+  volumes: *airflow-common-volumes
+  networks:
+    - penna_network
 
 services:
   # =========================================================================
-  # PostgreSQL - Banco de Dados Principal
+  # PostgreSQL - Banco exclusivo de metadados do Airflow
   # =========================================================================
-  postgres:
+  airflow-postgres:
     image: postgres:15-alpine
-    container_name: penna_postgres
+    container_name: penna_airflow_postgres
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-penna_data_platform}
+      POSTGRES_USER: ${AIRFLOW_POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: ${AIRFLOW_POSTGRES_DB:-airflow_db}
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.UTF-8"
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${AIRFLOW_POSTGRES_PORT:-5433}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - airflow_postgres_data:/var/lib/postgresql/data
     networks:
       - penna_network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-penna_data_platform}"]
+      test: ["CMD-SHELL", "pg_isready -U ${AIRFLOW_POSTGRES_USER:-airflow} -d ${AIRFLOW_POSTGRES_DB:-airflow_db}"]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
   # =========================================================================
-  # MinIO - Object Storage (S3-compatible)
+  # PostgreSQL DWH - raw, bronze, silver e gold (opcional)
+  # =========================================================================
+  dwh-postgres:
+    image: postgres:15-alpine
+    container_name: penna_dwh_postgres
+    profiles: ["local-dwh"]
+    environment:
+      POSTGRES_USER: ${DWH_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${DWH_POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${DWH_POSTGRES_DB:-penna_data_platform}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.UTF-8"
+    ports:
+      - "${DWH_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - dwh_postgres_data:/var/lib/postgresql/data
+    networks:
+      - penna_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DWH_POSTGRES_USER:-postgres} -d ${DWH_POSTGRES_DB:-penna_data_platform}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # =========================================================================
+  # MinIO - Object Storage S3-compatible (opcional)
   # =========================================================================
   minio:
     image: minio/minio:latest
     container_name: penna_minio
+    profiles: ["local-storage"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
       - "${MINIO_PORT:-9000}:9000"
-      - "9001:9001"  # Console UI
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio_data:/data
     networks:
@@ -55,11 +147,12 @@ services:
     restart: unless-stopped
 
   # =========================================================================
-  # MinIO Initialize - Criar bucket padrão
+  # MinIO Initialize - Criar bucket padrão (opcional)
   # =========================================================================
   minio-init:
     image: minio/mc:latest
     container_name: penna_minio_init
+    profiles: ["local-storage"]
     depends_on:
       minio:
         condition: service_healthy
@@ -79,49 +172,17 @@ services:
   # Apache Airflow - Webserver
   # =========================================================================
   airflow-webserver:
-    build:
-      context: .
-      dockerfile: infra/docker/Dockerfile.airflow
+    <<: *airflow-common
     container_name: penna_airflow_webserver
     environment:
-      AIRFLOW__CORE__DAGS_FOLDER: /home/airflow/dags
-      AIRFLOW__CORE__PLUGINS_FOLDER: /home/airflow/plugins
-      AIRFLOW__CORE__BASE_LOG_FOLDER: /home/airflow/logs
-      AIRFLOW__LOGGING__BASE_LOG_FOLDER: /home/airflow/logs
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/airflow_db
-      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-your-secret-key-change-in-production}
-      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-O7DKYNIGKIFR6oJrY3_ZF7HsUk9daDuzg9MFenaL_m4=}
+      <<: *airflow-common-env
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "True"
-      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       AIRFLOW__CORE__DEFAULT_VIEW: graph
-      PYTHONPATH: /app/src:/app
-      # AWS / MinIO Credentials
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      AWS_S3_ENDPOINT_URL: http://minio:9000
-      AWS_DEFAULT_REGION: us-east-1
-      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-penna-platform}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-penna_data_platform}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "8080:8080"
-    volumes:
-      - ./airflow/dags:/home/airflow/dags
-      - ./airflow/plugins:/home/airflow/plugins
-      - ./airflow/config:/home/airflow/config
-      - ./src:/app/src
-      - ./data_contract:/app/data_contract
-      - ./dbt_transformations:/app/dbt_transformations
-      - airflow_logs:/home/airflow/logs
+      - "${AIRFLOW_WEBSERVER_PORT:-8080}:8080"
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    networks:
-      - penna_network
     command: airflow webserver
     restart: unless-stopped
 
@@ -129,45 +190,11 @@ services:
   # Apache Airflow - Scheduler
   # =========================================================================
   airflow-scheduler:
-    build:
-      context: .
-      dockerfile: infra/docker/Dockerfile.airflow
+    <<: *airflow-common
     container_name: penna_airflow_scheduler
-    environment:
-      AIRFLOW__CORE__DAGS_FOLDER: /home/airflow/dags
-      AIRFLOW__CORE__PLUGINS_FOLDER: /home/airflow/plugins
-      AIRFLOW__CORE__BASE_LOG_FOLDER: /home/airflow/logs
-      AIRFLOW__LOGGING__BASE_LOG_FOLDER: /home/airflow/logs
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/airflow_db
-      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-your-secret-key-change-in-production}
-      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-O7DKYNIGKIFR6oJrY3_ZF7HsUk9daDuzg9MFenaL_m4=}
-      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
-      PYTHONPATH: /app/src:/app
-      # AWS / MinIO Credentials
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      AWS_S3_ENDPOINT_URL: http://minio:9000
-      AWS_DEFAULT_REGION: us-east-1
-      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-penna-platform}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-penna_data_platform}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    volumes:
-      - ./airflow/dags:/home/airflow/dags
-      - ./airflow/plugins:/home/airflow/plugins
-      - ./airflow/config:/home/airflow/config
-      - ./src:/app/src
-      - ./data_contract:/app/data_contract
-      - ./dbt_transformations:/app/dbt_transformations
-      - airflow_logs:/home/airflow/logs
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    networks:
-      - penna_network
     command: airflow scheduler
     restart: unless-stopped
 
@@ -175,63 +202,23 @@ services:
   # Apache Airflow - Triggerer (para DAGs assíncronos - opcional)
   # =========================================================================
   airflow-triggerer:
-    build:
-      context: .
-      dockerfile: infra/docker/Dockerfile.airflow
+    <<: *airflow-common
     container_name: penna_airflow_triggerer
-    environment:
-      AIRFLOW__CORE__DAGS_FOLDER: /home/airflow/dags
-      AIRFLOW__CORE__PLUGINS_FOLDER: /home/airflow/plugins
-      AIRFLOW__CORE__BASE_LOG_FOLDER: /home/airflow/logs
-      AIRFLOW__LOGGING__BASE_LOG_FOLDER: /home/airflow/logs
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/airflow_db
-      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-your-secret-key-change-in-production}
-      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-O7DKYNIGKIFR6oJrY3_ZF7HsUk9daDuzg9MFenaL_m4=}
-      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
-      PYTHONPATH: /app/src:/app
-    volumes:
-      - ./airflow/dags:/home/airflow/dags
-      - ./airflow/plugins:/home/airflow/plugins
-      - ./airflow/config:/home/airflow/config
-      - ./src:/app/src
-      - ./data_contract:/app/data_contract
-      - ./dbt_transformations:/app/dbt_transformations
-      - airflow_logs:/home/airflow/logs
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    networks:
-      - penna_network
     command: airflow triggerer
     restart: unless-stopped
 
   # =========================================================================
-  # Airflow - Init (Inicializa banco de dados)
+  # Airflow - Init (Inicializa banco de metadados)
   # =========================================================================
   airflow-init:
-    build:
-      context: .
-      dockerfile: infra/docker/Dockerfile.airflow
+    <<: *airflow-common
     container_name: penna_airflow_init
-    environment:
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/airflow_db
-      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-O7DKYNIGKIFR6oJrY3_ZF7HsUk9daDuzg9MFenaL_m4=}
-      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
-      PYTHONPATH: /app/src:/app
-    volumes:
-      - ./airflow/dags:/home/airflow/dags
-      - ./airflow/plugins:/home/airflow/plugins
-      - ./airflow/config:/home/airflow/config
-      - ./src:/app/src
-      - ./data_contract:/app/data_contract
-      - ./dbt_transformations:/app/dbt_transformations
-      - airflow_logs:/home/airflow/logs
     depends_on:
-      postgres:
+      airflow-postgres:
         condition: service_healthy
-    networks:
-      - penna_network
     command: >
       bash -c "
       airflow db migrate &&
@@ -244,7 +231,9 @@ services:
 # Volumes
 # ============================================================================
 volumes:
-  postgres_data:
+  airflow_postgres_data:
+    driver: local
+  dwh_postgres_data:
     driver: local
   minio_data:
     driver: local

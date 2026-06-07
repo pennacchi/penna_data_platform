@@ -1,22 +1,8 @@
 -- ============================================================================
--- PostgreSQL Initialization Script
+-- PostgreSQL DWH Initialization Script
 -- ============================================================================
--- Script executado automaticamente na primeira inicialização do PostgreSQL
-
--- Criar banco de dados do Airflow
-SELECT 'CREATE DATABASE airflow_db'
-WHERE NOT EXISTS (
-    SELECT FROM pg_database WHERE datname = 'airflow_db'
-)\gexec
-
--- Criar schema de auditoria (opcional, para futuro)
-CREATE SCHEMA IF NOT EXISTS audit;
-
--- Definir permissões
-GRANT ALL PRIVILEGES ON DATABASE airflow_db TO postgres;
-
--- Conectar ao banco penna_data_platform
-\c penna_data_platform
+-- Script executado automaticamente na primeira inicialização do PostgreSQL DWH.
+-- O banco de metadados do Airflow usa outro serviço/container.
 
 -- Criar extensões úteis
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
@@ -49,8 +35,8 @@ CREATE INDEX IF NOT EXISTS idx_execution_log_date ON metadata.execution_log(exec
 CREATE INDEX IF NOT EXISTS idx_execution_log_status ON metadata.execution_log(status);
 
 -- Definir permissões para schemas
-GRANT USAGE ON SCHEMA raw, bronze, silver, gold, metadata TO postgres;
-GRANT CREATE ON SCHEMA raw, bronze, silver, gold, metadata TO postgres;
+GRANT USAGE ON SCHEMA raw, bronze, silver, gold, metadata TO CURRENT_USER;
+GRANT CREATE ON SCHEMA raw, bronze, silver, gold, metadata TO CURRENT_USER;
 
 -- Output de confirmação
-SELECT 'PostgreSQL initialization completed successfully' AS status;
+SELECT 'PostgreSQL DWH initialization completed successfully' AS status;

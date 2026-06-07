@@ -35,11 +35,21 @@ def resolve_target_postgres_url() -> str:
     if os.getenv("PENNA_TARGET_POSTGRES_URI"):
         return os.environ["PENNA_TARGET_POSTGRES_URI"]
 
-    user = os.getenv("POSTGRES_USER", "postgres")
-    password = os.getenv("POSTGRES_PASSWORD", "postgres")
-    host = os.getenv("POSTGRES_HOST", "postgres")
-    port = int(os.getenv("POSTGRES_PORT", "5432"))
-    database = os.getenv("POSTGRES_DB", "penna_data_platform")
+    user = _first_env("DWH_POSTGRES_USER", "POSTGRES_USER", default="postgres")
+    password = _first_env(
+        "DWH_POSTGRES_PASSWORD",
+        "POSTGRES_PASSWORD",
+        default="postgres",
+    )
+    host = _first_env("DWH_POSTGRES_HOST", "POSTGRES_HOST", default="dwh-postgres")
+    port = int(_first_env("DWH_POSTGRES_PORT", "POSTGRES_PORT", default="5432"))
+    database = _first_env(
+        "DWH_POSTGRES_DB",
+        "POSTGRES_DB",
+        default="penna_data_platform",
+    )
+    sslmode = os.getenv("DWH_POSTGRES_SSLMODE")
+    query = {"sslmode": sslmode} if sslmode else {}
 
     return str(
         URL.create(
@@ -49,8 +59,17 @@ def resolve_target_postgres_url() -> str:
             host=host,
             port=port,
             database=database,
+            query=query,
         )
     )
+
+
+def _first_env(*names: str, default: str) -> str:
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value
+    return default
 
 
 def _try_airflow_connection_uri(connection_id: str) -> Optional[str]:
